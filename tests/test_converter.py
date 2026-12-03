@@ -1,6 +1,7 @@
+import io
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 from PIL import Image
@@ -71,10 +72,18 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(converter.main([str(self.picture())]), 0)
         self.assertEqual(len(list(self.output.glob('*.webp'))), 1)
 
+    def test_cli_prints_chinese_with_legacy_redirected_encoding(self):
+        data = io.BytesIO()
+        stream = io.TextIOWrapper(data, encoding='cp1252')
+        with patch.object(converter.sys, 'stdout', stream):
+            self.assertEqual(converter.main([]), 0)
+        stream.flush()
+        self.assertIn('請將圖片', data.getvalue().decode('utf-8'))
+
     def test_macos_folder_open_handles_spaces_without_shell(self):
         with patch.object(converter.sys, 'platform', 'darwin'), \
              patch('subprocess.run') as run:
-            converter.open_folder(Path('/tmp/圖片 folder'))
+            converter.open_folder(PurePosixPath('/tmp/圖片 folder'))
         run.assert_called_once_with(['open', '/tmp/圖片 folder'], check=True)
 
 

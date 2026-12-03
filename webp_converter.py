@@ -77,6 +77,10 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    # Redirected Windows output may default to a legacy Western code page.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
     args = parse_args(argv)
     if not args.files:
         print('請將圖片拖曳至程式圖示，或在命令列指定圖片路徑。')
