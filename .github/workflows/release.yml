@@ -54,6 +54,7 @@ jobs:
         run: |
           python scripts/smoke_test.py 'dist/WebP Converter.app/Contents/MacOS/WebP Converter' --mac
           codesign --verify --deep --strict 'dist/WebP Converter.app'
+          python scripts/smoke_macos_gui.py 'dist/WebP Converter.app'
           ditto -c -k --sequesterRsrc --keepParent 'dist/WebP Converter.app' 'dist/${{ matrix.asset }}'
       - uses: actions/upload-artifact@v4
         with:

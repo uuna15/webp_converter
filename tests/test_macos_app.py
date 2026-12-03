@@ -39,3 +39,24 @@ class MacAppTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CloseTests(unittest.TestCase):
+    def test_close_waits_for_current_and_queued_batches(self):
+        import queue
+        from unittest.mock import Mock
+        from macos_app import ConverterApp
+        app = ConverterApp.__new__(ConverterApp)
+        app.root = Mock()
+        app.busy = True
+        app.pending = queue.Queue()
+        app.pending.put(('photo.png',))
+        app.closing = False
+        app.request_close()
+        app.root.destroy.assert_not_called()
+        self.assertTrue(app.closing)
+        app.busy = False
+        app.request_close()
+        app.root.destroy.assert_not_called()
+        app.pending.get_nowait()
+        app.request_close()
+        app.root.destroy.assert_called_once()

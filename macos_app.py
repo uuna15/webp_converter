@@ -17,6 +17,7 @@ class ConverterApp:
         self.pending = queue.Queue()
         self.results = queue.Queue()
         self.busy = False
+        self.closing = False
         root.title(f'WebP Converter {VERSION}')
         root.geometry('560x340')
         root.minsize(460, 280)
@@ -28,7 +29,14 @@ class ConverterApp:
         self.details = tk.Text(root, height=6, wrap='word', state='disabled')
         self.details.pack(fill='both', expand=True, padx=20, pady=(0, 15))
         root.createcommand('::tk::mac::OpenDocument', self.open_documents)
+        root.createcommand('::tk::mac::Quit', self.request_close)
+        root.protocol('WM_DELETE_WINDOW', self.request_close)
         root.after(100, self.poll)
+
+    def request_close(self):
+        self.closing = True
+        if not self.busy and self.pending.empty():
+            self.root.destroy()
 
     def choose_files(self):
         files = filedialog.askopenfilenames(
@@ -37,7 +45,7 @@ class ConverterApp:
         self.open_documents(*files)
 
     def open_documents(self, *paths):
-        if paths:
+        if paths and not self.closing:
             self.pending.put(paths)
 
     def convert_batch(self, paths):
@@ -79,6 +87,9 @@ class ConverterApp:
                 self.busy = True
                 self.status.set(f'正在轉換 {len(paths)} 個檔案…')
                 threading.Thread(target=self.convert_batch, args=(paths,), daemon=True).start()
+        if self.closing and not self.busy and self.pending.empty():
+            self.root.destroy()
+            return
         self.root.after(100, self.poll)
 
 
