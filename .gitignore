@@ -1,7 +1,8 @@
 build/
 dist/
-*.spec
 
 # 忽略 Python 虛擬環境
 venv/
 __pycache__/
+.venv/
+.DS_Store

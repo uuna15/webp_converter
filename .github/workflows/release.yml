@@ -1,0 +1,85 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            arch: x64
+            asset: webp_converter.exe
+          - os: macos-15
+            arch: arm64
+            asset: webp_converter-macos-arm64.zip
+          - os: macos-15-intel
+            arch: x64
+            asset: webp_converter-macos-x86_64.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+          cache: pip
+      - run: python -m pip install -r requirements-build.txt
+      - name: Test conversion
+        run: python -m unittest discover -s tests -v
+      - name: Test native Mac document events
+        if: runner.os == 'macOS'
+        env:
+          RUN_GUI_TESTS: '1'
+        run: python -m unittest discover -s tests -p test_macos_app.py -v
+      - name: Check release version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          python -c "import os; from webp_converter import VERSION; assert os.environ['GITHUB_REF_NAME'] == 'v' + VERSION"
+      - run: python -m PyInstaller --clean --noconfirm webp_converter.spec
+      - name: Test Windows executable
+        if: runner.os == 'Windows'
+        run: python scripts/smoke_test.py dist/webp_converter.exe
+      - name: Test Mac executable and signature
+        if: runner.os == 'macOS'
+        run: |
+          python scripts/smoke_test.py 'dist/WebP Converter.app/Contents/MacOS/WebP Converter' --mac
+          codesign --verify --deep --strict 'dist/WebP Converter.app'
+          ditto -c -k --sequesterRsrc --keepParent 'dist/WebP Converter.app' 'dist/${{ matrix.asset }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish verified binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          test -s release-assets/webp_converter.exe
+          test -s release-assets/webp_converter-macos-arm64.zip
+          test -s release-assets/webp_converter-macos-x86_64.zip
+          (cd release-assets && sha256sum *.exe *.zip > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --title "WebP Converter $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

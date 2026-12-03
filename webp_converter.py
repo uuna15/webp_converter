@@ -1,57 +1,96 @@
+"""Local image-to-WebP conversion shared by the CLI and macOS app."""
+import argparse
 import os
+import subprocess
 import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
 from PIL import Image
-from plyer import notification
 
-def main():
-    # 獲取拖曳進來的檔案路徑列表
-    input_files = sys.argv[1:]
+VERSION = '1.1.0'
+SUPPORTED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff'}
 
-    if not input_files:
-        print("請直接將圖片檔案拖拽到此圖示上！")
-        return
 
-    # 1. 定義桌面輸出路徑
-    desktop_path = os.path.join(os.path.expanduser("~"), "Desktop")
-    output_folder = os.path.join(desktop_path, "WebP_Converted")
+@dataclass
+class ConversionResult:
+    converted: list = field(default_factory=list)
+    skipped: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
 
-    # 2. 檢查並建立資料夾
-    if not os.path.exists(output_folder):
-        os.makedirs(output_folder)
-    
-    converted_count = 0
 
-    for file_path in input_files:
+def default_output_folder():
+    return Path.home() / 'Desktop' / 'WebP_Converted'
+
+
+def convert_files(input_files, output_folder):
+    output_folder = Path(output_folder)
+    result = ConversionResult()
+    for file_path in map(Path, input_files):
+        if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+            result.skipped.append(file_path)
+            continue
         try:
-            file_name, file_ext = os.path.splitext(os.path.basename(file_path))
-            
-            # 排除非圖片格式
-            if file_ext.lower() not in ['.jpg', '.jpeg', '.png', '.bmp', '.tiff']:
-                continue
+            output_folder.mkdir(parents=True, exist_ok=True)
+            with Image.open(file_path) as source:
+                mode = 'RGBA' if source.mode in ('RGBA', 'LA', 'P') else 'RGB'
+                with source.convert(mode) as image:
+                    quality = 70 if file_path.stat().st_size > 1024 * 1024 else 90
+                    # Exclusive creation protects existing files, even across app instances.
+                    index = 0
+                    while True:
+                        suffix = f'_{index}' if index else ''
+                        destination = output_folder / f'{file_path.stem}{suffix}.webp'
+                        try:
+                            stream = destination.open('xb')
+                            break
+                        except FileExistsError:
+                            index += 1
+                    try:
+                        with stream:
+                            image.save(stream, 'WEBP', quality=quality, method=6)
+                    except Exception:
+                        destination.unlink(missing_ok=True)
+                        raise
+            result.converted.append(destination)
+        except Exception as error:
+            result.errors.append(f'{file_path}: {error}')
+    return result
 
-            # 3. 處理圖片
-            with Image.open(file_path) as img:
-                # 轉為 RGB (避免 PNG 透明層在某些狀況下報錯，或保持 WebP 兼容性)
-                if img.mode in ("RGBA", "P"):
-                    img = img.convert("RGBA")
-                else:
-                    img = img.convert("RGB")
 
-                # 4. 壓縮邏輯：檢查檔案大小
-                file_size = os.path.getsize(file_path)
-                # 若超過 1MB (1,048,576 Bytes)，品質設為 75，否則 90
-                quality = 70 if file_size > 1024 * 1024 else 90
+def open_folder(folder):
+    if sys.platform == 'win32':
+        os.startfile(str(folder))
+    else:
+        command = 'open' if sys.platform == 'darwin' else 'xdg-open'
+        subprocess.run([command, str(folder)], check=True)
 
-                # 5. 儲存
-                save_path = os.path.join(output_folder, f"{file_name}.webp")
-                img.save(save_path, "WEBP", quality=quality, method=6)
-                converted_count += 1
 
-        except Exception as e:
-            print(f"錯誤: {file_path} 轉換失敗 - {e}")
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description='將圖片轉成 WebP，預設儲存到桌面 WebP_Converted。')
+    parser.add_argument('files', nargs='*')
+    parser.add_argument('--version', action='version', version=VERSION)
+    parser.add_argument('--output-dir', type=Path, default=default_output_folder())
+    parser.add_argument('--no-open', action='store_true', help='不自動開啟輸出資料夾')
+    return parser.parse_args(argv)
 
-        if converted_count > 0:
-         os.startfile(output_folder)
 
-if __name__ == "__main__":
-    main()
+def main(argv=None):
+    args = parse_args(argv)
+    if not args.files:
+        print('請將圖片拖曳至程式圖示，或在命令列指定圖片路徑。')
+        return 0
+    result = convert_files(args.files, args.output_dir)
+    for error in result.errors:
+        print(f'轉換失敗：{error}', file=sys.stderr)
+    print(f'完成 {len(result.converted)} 張，略過 {len(result.skipped)} 個，失敗 {len(result.errors)} 個。')
+    if result.converted and not args.no_open:
+        try:
+            open_folder(args.output_dir)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'檔案已儲存於 {args.output_dir}，但無法開啟資料夾：{error}', file=sys.stderr)
+    return 1 if result.errors or not result.converted else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
