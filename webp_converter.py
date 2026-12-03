@@ -33,7 +33,8 @@ def convert_files(input_files, output_folder):
         try:
             output_folder.mkdir(parents=True, exist_ok=True)
             with Image.open(file_path) as source:
-                mode = 'RGBA' if source.mode in ('RGBA', 'LA', 'P') else 'RGB'
+                has_alpha = source.mode in ('RGBA', 'LA', 'P') or 'transparency' in source.info
+                mode = 'RGBA' if has_alpha else 'RGB'
                 with source.convert(mode) as image:
                     quality = 70 if file_path.stat().st_size > 1024 * 1024 else 90
                     # Exclusive creation protects existing files, even across app instances.

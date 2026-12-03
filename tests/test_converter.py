@@ -28,6 +28,14 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(image.size, (8, 6))
             self.assertEqual(image.getpixel((0, 0))[3], 100)
 
+    def test_png_color_key_transparency_is_preserved(self):
+        source = self.root / 'color-key.png'
+        Image.new('RGB', (4, 4), (20, 40, 60)).save(source, transparency=(20, 40, 60))
+        result = converter.convert_files([source], self.output)
+        with Image.open(result.converted[0]) as image:
+            self.assertEqual(image.mode, 'RGBA')
+            self.assertEqual(image.getpixel((0, 0))[3], 0)
+
     def test_bad_images_do_not_stop_batch(self):
         bad = self.root / 'broken.png'
         bad.write_text('not an image')
